@@ -25,5 +25,11 @@
     "spacexai": "xAI"
   },
   "new_days": 30,
-  "older": []
+  "older": [],
+  "scoring": {
+    "judges": [
+      "anthropic/claude-haiku-5.5"
+    ],
+    "promptVersion": "judge-v4"
+  }
 }

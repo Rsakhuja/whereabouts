@@ -1,5 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
+import { Answer, Field } from "./types";
 
 export const ROOT = path.resolve(__dirname, "..");
 export const DATA_DIR = path.join(ROOT, "data"); // private: gitignored
@@ -11,12 +12,13 @@ export type Region =
   | "Africa" | "Asia & Middle East" | "Oceania" | "Europe" | "North & Central America" | "South America";
 
 export interface TestImage {
-  id: string; // e.g. "urbanLarger_1_img54"
+  id: string; // "<batch>_<region folder>_<file name>", e.g. "batch1_2026-11-22_3_img7"
   file: string; // relative to data/images
   batch: string; // the folder it was imported from
   region: Region;
-  answer: { country: string; admin: string; city: string };
+  answer: Answer;
   tags: string[]; // e.g. ["landmark"]
+  excluded?: Field[]; // levels not scored for this photo (screening decision in src/import.ts)
 }
 
 export interface Manifest {

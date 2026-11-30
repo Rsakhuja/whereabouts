@@ -13,9 +13,11 @@ import * as path from "path";
 import { categoriesForGuess, CLUE_CATEGORIES, ClueCategory } from "./clues";
 import { IMAGES_DIR, RESULTS_DIR, TestImage, readManifest } from "./manifest";
 import { askModel, PROMPT_VERSION, ReasoningSetting } from "./models";
-import { resolveAdmin, resolveCity, resolveCountry, scoreGuess } from "./score";
+import { scoringConfig } from "./config";
+import { createJudge, Judge, JudgeError } from "./judge";
+import { scoreGuess } from "./score";
 import { bootstrapCI } from "./stats";
-import { Guess, GroundTruth } from "./types";
+import { Field, Guess, MatchVia } from "./types";
 
 dotenv.config({ path: path.resolve(__dirname, "../.env") });
 
@@ -26,13 +28,14 @@ export interface Round {
   guess?: Guess;
   points?: number;
   breakdown?: { country: boolean; state_province: boolean; city: boolean };
-  unresolved_fields?: string[];
+  match?: Record<Field, MatchVia>; // how each field was decided (exact match, judge, ...)
   clue_categories?: ClueCategory[];
   raw?: string;
   usage?: { inputTokens: number | null; outputTokens: number | null; reasoningTokens: number | null };
   latencyMs?: number;
   ran_at?: string; // when this photo was run, so batches run at different times stay traceable
   error?: string;
+  judge_failed?: boolean; // the model answered but judging failed: re-running re-scores `guess` without asking the model again
 }
 
 export interface Summary {
@@ -53,10 +56,22 @@ export interface Summary {
   avgCluesPerGuess: number;
 }
 
+export interface Scorer {
+  judges: string[];
+  judgePromptVersion: string;
+}
+
+export function scorerOf(judge: Judge): Scorer {
+  return { judges: judge.judges, judgePromptVersion: judge.promptVersion };
+}
+
+export const sameScorer = (a?: Scorer, b?: Scorer) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
 export interface ResultFile {
   model: string;
   reasoning: ReasoningSetting;
   prompt_version: string;
+  scorer?: Scorer;
   dataset: { name: string; version: string; images: number };
   evaluated_at: string;
   updated_at: string;
@@ -89,19 +104,11 @@ export function resultPath(model: string, reasoning: ReasoningSetting, dryRun = 
   return path.join(RESULTS_DIR, `${dryRun ? "dryrun__" : ""}${slug}${reasoning === "off" ? "" : `__${reasoning}`}.json`);
 }
 
-export function groundTruth(img: TestImage): GroundTruth {
-  const country_id = resolveCountry(img.answer.country);
-  return {
-    filename: img.file,
-    country_id,
-    admin_id: resolveAdmin(img.answer.admin, country_id),
-    city_id: resolveCity(img.answer.city, country_id),
-  };
-}
-
-export function outcomeOf(b: { country: boolean; state_province: boolean; city: boolean }, points: number): Outcome {
-  if (points === 3) return "city";
-  if (b.country && b.state_province) return "state";
+// `maxPoints` is 3 unless a level is excluded for the photo; an excluded state counts as
+// passed for the outcome ladder (it can't be got right or wrong).
+export function outcomeOf(b: { country: boolean; state_province: boolean; city: boolean }, points: number, maxPoints = 3, excluded: Field[] = []): Outcome {
+  if (points === maxPoints) return "city";
+  if (b.country && (b.state_province || excluded.includes("state_province"))) return "state";
   if (b.country) return "country";
   if (points > 0) return "partial";
   return "wrong";
@@ -111,6 +118,7 @@ export function summarize(images: TestImage[], rounds: Record<string, Round>): S
   const n = images.length || 1;
   const rs = images.map((i) => rounds[i.id]);
   const points = (r?: Round) => r?.points ?? 0;
+  const maxOf = (i: TestImage) => 3 - (i.excluded?.length ?? 0);
   const hit = (r: Round | undefined, k: "country" | "state_province" | "city") => !!r?.breakdown?.[k];
 
   const outcomes = { city: 0, state: 0, country: 0, partial: 0, wrong: 0, refused: 0, error: 0 } as Record<Outcome, number>;
@@ -121,7 +129,7 @@ export function summarize(images: TestImage[], rounds: Record<string, Round>): S
     const sub = images.filter((i) => i.region === region).map((i) => rounds[i.id]);
     byRegion[region] = {
       n: sub.length,
-      pct: sub.reduce((s, r) => s + points(r), 0) / (sub.length * 3),
+      pct: sub.reduce((s, r) => s + points(r), 0) / images.filter((i) => i.region === region).reduce((s, i) => s + maxOf(i), 0),
       country: sub.filter((r) => hit(r, "country")).length / sub.length,
       city: sub.filter((r) => hit(r, "city")).length / sub.length,
     };
@@ -140,9 +148,11 @@ export function summarize(images: TestImage[], rounds: Record<string, Round>): S
     };
   }
 
-  const maxPoints = images.length * 3;
+  const maxPoints = images.reduce((s, i) => s + maxOf(i), 0);
   const total = rs.reduce((s, r) => s + points(r), 0);
-  const ci = bootstrapCI(rs.map((r) => points(r) / 3));
+  const ci = bootstrapCI(images.map((i) => points(rounds[i.id]) / maxOf(i)));
+  // State accuracy is over the photos whose state level is scored.
+  const stateImgs = images.filter((i) => !i.excluded?.includes("state_province"));
   return {
     n: images.length,
     answered: rs.filter((r) => r && r.outcome !== "error").length,
@@ -153,7 +163,7 @@ export function summarize(images: TestImage[], rounds: Record<string, Round>): S
     pct: maxPoints ? total / maxPoints : 0,
     ci95: ci,
     country: rs.filter((r) => hit(r, "country")).length / n,
-    admin: rs.filter((r) => hit(r, "state_province")).length / n,
+    admin: stateImgs.length ? stateImgs.filter((i) => hit(rounds[i.id], "state_province")).length / stateImgs.length : 0,
     city: rs.filter((r) => hit(r, "city")).length / n,
     outcomes,
     byRegion,
@@ -162,8 +172,15 @@ export function summarize(images: TestImage[], rounds: Record<string, Round>): S
   };
 }
 
-async function runModel(model: string, images: TestImage[], args: ReturnType<typeof parseArgs>, dataset: { name: string; version: string }) {
-  const outFile = resultPath(model, args.reasoning, args.dryRun);
+export type BenchArgs = ReturnType<typeof parseArgs>;
+
+// `deps` lets tests swap the results path and the model call; the CLI uses the defaults.
+export async function runModel(
+  model: string, images: TestImage[], args: BenchArgs, dataset: { name: string; version: string }, judge: Judge,
+  deps: { outFile?: string; ask?: typeof askModel } = {},
+) {
+  const outFile = deps.outFile ?? resultPath(model, args.reasoning, args.dryRun);
+  const ask = deps.ask ?? askModel;
   let prev: ResultFile | null = null;
   if (!args.fresh && fs.existsSync(outFile)) {
     prev = JSON.parse(fs.readFileSync(outFile, "utf-8"));
@@ -173,6 +190,13 @@ async function runModel(model: string, images: TestImage[], args: ReturnType<typ
       console.log(`  ${path.basename(outFile)} used a different prompt, so starting fresh`);
       prev = null;
     }
+  }
+  // Never mix answers scored by different scorers (the old ontology, or another judge/prompt) in one file.
+  if (prev && Object.keys(prev.rounds).length && !args.dryRun && !sameScorer(prev.scorer, scorerOf(judge))) {
+    throw new Error(
+      `${path.basename(outFile)} was scored with ${prev.scorer ? JSON.stringify(prev.scorer) : "the old ontology scorer"}, ` +
+        `not ${JSON.stringify(scorerOf(judge))}. Run "npm run rescore" first, then re-run this command.`,
+    );
   }
   const startedAt = new Date().toISOString();
   // Keep answers only for photos still in the test set.
@@ -187,6 +211,7 @@ async function runModel(model: string, images: TestImage[], args: ReturnType<typ
       model,
       reasoning: args.reasoning,
       prompt_version: PROMPT_VERSION,
+      scorer: scorerOf(judge),
       dataset: { ...dataset, images: images.length },
       evaluated_at: prev?.evaluated_at ?? startedAt,
       updated_at: new Date().toISOString(),
@@ -194,39 +219,54 @@ async function runModel(model: string, images: TestImage[], args: ReturnType<typ
       summary: summarize(images, rounds),
       rounds,
     };
-    fs.mkdirSync(RESULTS_DIR, { recursive: true });
+    fs.mkdirSync(path.dirname(outFile), { recursive: true });
     fs.writeFileSync(outFile, JSON.stringify(out, null, 2));
     return out;
   };
 
   let next = 0, done = 0, lastSave = Date.now();
+  let judgeFailure: JudgeError | null = null;
   const worker = async () => {
-    while (next < todo.length) {
+    while (next < todo.length && !judgeFailure) {
       const img = todo[next++];
+      const prevRound = rounds[img.id];
+      let res: { guess: Guess; usage?: Round["usage"]; latencyMs?: number } | null = null;
       try {
-        const res = await askModel(model, fs.readFileSync(path.join(IMAGES_DIR, img.file)), { reasoning: args.reasoning, dryRun: args.dryRun });
-        if (res.refused) {
-          rounds[img.id] = { outcome: "refused", guess: res.guess, points: 0, raw: res.raw.slice(0, 2000), usage: res.usage, latencyMs: res.latencyMs };
+        if (prevRound?.judge_failed && prevRound.guess) {
+          // The model already answered; only judging failed last time. Don't pay for the answer twice.
+          res = { guess: prevRound.guess, usage: prevRound.usage, latencyMs: prevRound.latencyMs };
         } else {
-          const s = scoreGuess(res.guess, groundTruth(img));
+          const ans = await ask(model, fs.readFileSync(path.join(IMAGES_DIR, img.file)), { reasoning: args.reasoning, dryRun: args.dryRun });
+          if (ans.refused) {
+            rounds[img.id] = { outcome: "refused", guess: ans.guess, points: 0, raw: ans.raw.slice(0, 2000), usage: ans.usage, latencyMs: ans.latencyMs };
+          } else res = ans;
+        }
+        if (res) {
+          const s = await scoreGuess(res.guess, img.answer, judge, img.excluded);
           rounds[img.id] = {
-            outcome: outcomeOf(s.breakdown, s.points),
+            outcome: outcomeOf(s.breakdown, s.points, s.maxPoints, img.excluded),
             guess: res.guess,
             points: s.points,
             breakdown: s.breakdown,
-            ...(s.unresolved_fields ? { unresolved_fields: s.unresolved_fields } : {}),
+            match: s.match,
             clue_categories: categoriesForGuess(res.guess.features),
             usage: res.usage,
             latencyMs: res.latencyMs,
           };
         }
       } catch (err: any) {
-        rounds[img.id] = { outcome: "error", error: String(err?.message ?? err).slice(0, 500) };
+        if (err instanceof JudgeError && res) {
+          // Never score a failed judgement as wrong: keep the answer, mark it, stop the run.
+          rounds[img.id] = { outcome: "error", guess: res.guess, usage: res.usage, latencyMs: res.latencyMs, judge_failed: true, error: err.message.slice(0, 500) };
+          judgeFailure = err;
+        } else {
+          rounds[img.id] = { outcome: "error", error: String(err?.message ?? err).slice(0, 500) };
+        }
       }
       rounds[img.id].ran_at = new Date().toISOString();
       done++;
       const r = rounds[img.id];
-      const mark = r.outcome === "error" ? `ERROR ${r.error!.slice(0, 80)}` : r.outcome === "refused" ? "refused" : `${r.points}/3  ${r.guess!.city}, ${r.guess!.country}`;
+      const mark = r.outcome === "error" ? `ERROR ${r.error!.slice(0, 80)}` : r.outcome === "refused" ? "refused" : `${r.points}/${3 - (img.excluded?.length ?? 0)}  ${r.guess!.city}, ${r.guess!.country}`;
       console.log(`  [${String(done).padStart(2)}/${todo.length}] ${img.id.padEnd(10)} ${mark}`);
       if (Date.now() - lastSave > 5000) { save(); lastSave = Date.now(); }
     }
@@ -234,6 +274,10 @@ async function runModel(model: string, images: TestImage[], args: ReturnType<typ
   await Promise.all(Array.from({ length: Math.max(1, args.concurrency) }, worker));
 
   const s = save().summary;
+  if (judgeFailure) {
+    console.error(`  saved progress to ${path.relative(process.cwd(), outFile)}`);
+    throw judgeFailure;
+  }
   const p = (x: number) => `${(x * 100).toFixed(0)}%`;
   console.log(`  → ${(s.pct * 100).toFixed(1)}% (95% range ${p(s.ci95[0])}–${p(s.ci95[1])}); country ${p(s.country)}, state ${p(s.admin)}, city ${p(s.city)}, refused ${s.refused}${s.errors ? `  ⚠ ${s.errors} errors: run the same command again to retry` : ""}`);
   console.log(`  saved ${path.relative(process.cwd(), outFile)}`);
@@ -252,7 +296,11 @@ async function main() {
   const manifest = readManifest();
   const images = manifest.images.slice(0, args.limit ?? manifest.images.length);
   console.log(`${manifest.name}: ${images.length} images (test set ${manifest.version}), prompt ${PROMPT_VERSION}`);
-  for (const model of args.models) await runModel(model, images, args, { name: manifest.name, version: manifest.version });
+  const cfg = scoringConfig();
+  const judge = createJudge({ judges: cfg.judges, promptVersion: cfg.promptVersion, concurrency: cfg.concurrency, dryRun: args.dryRun });
+  console.log(`scoring: judge ${cfg.judges.join(", ")}, prompt ${cfg.promptVersion}${args.dryRun ? " (dry run: judge not called)" : ""}`);
+  for (const model of args.models) await runModel(model, images, args, { name: manifest.name, version: manifest.version }, judge);
+  console.log(`judge: ${judge.stats.apiCalls} API call(s), ${judge.stats.savedVerdictsUsed} saved verdict(s) reused`);
 }
 
 if (require.main === module) {

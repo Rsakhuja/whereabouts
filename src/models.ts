@@ -50,7 +50,7 @@ export function parseGuess(raw: string): Guess {
 // Provider-specific knobs, keyed by the gateway prefix ("anthropic/…", "openai/…", "google/…", "spacexai/…").
 // "off" matches the original experiment: reasoning disabled, or as low as the model allows.
 // Other providers get no extra options and run with their defaults.
-function providerOptions(modelId: string, reasoning: ReasoningSetting): Record<string, unknown> {
+export function providerOptions(modelId: string, reasoning: ReasoningSetting): Record<string, unknown> {
   const provider = modelId.split("/")[0];
   const on = reasoning !== "off";
   switch (provider) {

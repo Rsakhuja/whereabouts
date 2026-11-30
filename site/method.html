@@ -40,7 +40,7 @@
       <p>Every model gets the same prompt. Reasoning modes are off unless a leaderboard row says otherwise. Each model answers each photo once. When photos are added, models are run on the new photos only, and the date each photo was run is recorded. A model only appears on the leaderboard once it has answered every photo in the current set.</p>
 
       <h2 id="data">The test set</h2>
-      <p><span data-stat="images">76</span> photos, one per city, across <span data-stat="countries">48</span> countries and six world regions. The cities are mostly large capitals and regional centres, from Lagos and Lahore to Montevideo and Melbourne.</p>
+      <p><span data-stat="images">76</span> photos, one per city, across <span data-stat="countries">48</span> countries and six world regions. The cities are mostly large capitals and regional centres, spread across every inhabited continent.</p>
       <p>The photos are Street View views captured by hand in 2026, one location per city, mostly chosen to show an ordinary street scene. Each has a hand-written answer key: country, first-level division and city.</p>
 
       <h3>Screening</h3>
@@ -67,15 +67,38 @@
 
       <h2 id="scoring">Scoring</h2>
       <p><strong>One point each for the right country, state or province, and city</strong>, out of 3 per photo. The headline score is total points divided by the maximum.</p>
+      <p>One photo is scored on country and city only, out of 2, because the right state-level answer for it couldn't be determined. It is left out of the state accuracy figures.</p>
       <h3>Matching place names</h3>
-      <p>Models write place names freely, so answers are matched through a hand-built list of names and spellings for every place in the answer key. For example:</p>
+      <p>Models write place names freely, so each level of each answer goes through three steps:</p>
+      <ol>
+        <li><strong>No answer or a hedge scores zero.</strong> "Unknown", an empty field, or a guess that offers an alternative ("Porto or Braga", "Porto (or Braga)") is wrong. Hedges hidden in other forms ("Lyon / Grenoble", two regions side by side) are left to the judge, which applies the same rule.</li>
+        <li><strong>An exact match scores straight away.</strong> Case, accents and punctuation are ignored. Where the answer key lists accepted alternate names, those match too.</li>
+        <li><strong>Anything else goes to an LLM judge</strong> (Claude Haiku 5.5). The judge sees only text: the level being graded, the answer key's country, the answer and the guess. It never sees the photo, which model made the guess, or the model's reasoning.</li>
+      </ol>
+      <p>The judge's rules, in short:</p>
       <ul>
-        <li>"Bengaluru" counts as Bangalore, "Saigon" as Ho Chi Minh City, "CDMX" as Mexico City</li>
-        <li>"Praha", "Wien" and "Türkiye" count as Prague, Vienna and Turkey</li>
-        <li>local-script answers such as "東京" or "서울" count as Tokyo and Seoul</li>
-        <li>a guess like "Suginami-ku, Tokyo" earns the state point (Tokyo) but not the city point: naming a ward is not naming the city</li>
+        <li>alternate names, abbreviations, local-language names, transliterations and spelling variants count; a different place is wrong, however close</li>
+        <li>a larger or smaller unit is wrong: a district given as the city, or a region named after a city given for that city</li>
+        <li>the first place named is the one graded, and extra detail is ignored ("Lyon (Croix-Rousse)" is Lyon; "Croix-Rousse, Lyon" is the district, not the city)</li>
+        <li>a state named after its main city can be given by the bare name if the city is inside it ("Kyoto" for Kyoto Prefecture), but not if the city is a separate unit ("Kyiv" for Kyiv Oblast is wrong)</li>
+        <li>each name is read in the answer key's country, so "SC" is South Carolina in the USA and Santa Catarina in Brazil</li>
       </ul>
-      <p>A name that isn't on the list scores zero for that level. The list only needs to cover the correct answers, since any other place is wrong anyway.</p>
+      <h3>Checking the judge</h3>
+      <p>Before switching, the judge was checked against the hand-built alias list it replaced, on the 912 graded levels from the first four leaderboard models (76 photos × 3 levels × 4 models).</p>
+      <table>
+        <thead><tr><th>Level</th><th>Agreement, first judge prompt</th><th>κ, first prompt</th><th>Agreement, current judge</th><th>κ, current judge</th></tr></thead>
+        <tbody>
+          <tr><td>Country</td><td>100.0%</td><td>1.000</td><td>100.0%</td><td>1.000</td></tr>
+          <tr><td>State or province</td><td>96.1%</td><td>0.835</td><td>99.3%</td><td>0.969</td></tr>
+          <tr><td>City</td><td>99.0%</td><td>0.952</td><td>100.0%</td><td>1.000</td></tr>
+          <tr><td><strong>Overall</strong></td><td><strong>98.4%</strong></td><td><strong>0.906</strong></td><td><strong>99.8%</strong></td><td><strong>0.987</strong></td></tr>
+        </tbody>
+      </table>
+      <p>κ is Cohen's kappa, agreement corrected for chance. Every disagreement went the same way: the judge was stricter. It never gave a point the alias list withheld. Of the 15 disagreements with the first prompt, 4 were judge mistakes (extra detail after a correct city, and one verdict that contradicted its own reasoning), fixed in later revisions of the prompt. The other 11 traced to answer-key entries that named the wrong level of division. Nine of those were fixed in the answer key. The remaining 2 concern one photo whose state-level answer couldn't be determined; that level is now excluded from scoring (see below). They were the only disagreements left with the current judge.</p>
+      <p>The judge was also checked against a person. Every distinct question the judge answered for the current leaderboard (125, since models often give the same guess) was labelled by hand, blind: in shuffled order, without the model, the photo or the judge's verdict, using the same written rules. The person was unsure about 1 question, which is left out. On the other 124, the judge matched the human label on 122 (98.4%, κ 0.967). On review, both disagreements were labelling mistakes, not judge mistakes.</p>
+      <p>Current judge prompt: v4. Any change to the judge triggers a full rescore.</p>
+      <h3>Reproducibility</h3>
+      <p>The judge model doesn't support a temperature setting, so asking it the same question twice can give different answers. Scores are reproducible anyway: every verdict is saved and reused, and rescoring with the same judge and prompt makes no new calls. Changing the judge model or its prompt means rescoring every result, and the version used is published with each score.</p>
       <h3>Refusals and errors</h3>
       <p>A reply that declines to answer, or answers "unknown" for all three levels, counts as a refusal and scores zero, and is shown as wrong on the leaderboard. Results are only published once every photo has a reply.</p>
       <h3>Uncertainty</h3>
@@ -87,7 +110,8 @@
         <li><strong>Contamination.</strong> A public test set with answers can end up in future training data, and then high scores could mean memorisation rather than skill.</li>
         <li><strong>Licensing.</strong> The photos are Street View captures, which aren't ours to redistribute. Using them privately and publishing only aggregate scores keeps that use minimal.</li>
       </ul>
-      <p>The code is public: the runner, scoring, the place-name list and this site. Anyone can run it on their own photos.</p>
+      <p>The code is public: the runner, scoring, the judge prompt and this site. Anyone can run it on their own photos.</p>
+      <p>An earlier version of the repository listed the test set's place names. New batches use new places.</p>
 
       <h2 id="limits">Limitations</h2>
       <ul>

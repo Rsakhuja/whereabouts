@@ -15,7 +15,7 @@ const config = fs.existsSync(path.join(ROOT, "whereabouts.config.json")) ? readJ
 
 const manifestPath = path.join(ROOT, "data", "manifest.json");
 if (!fs.existsSync(manifestPath)) {
-  console.error('data/manifest.json not found. Run "npm run import -- <path to urbanLarger>" first.');
+  console.error('data/manifest.json not found. Run "npm run import -- <path to a batch folder>" first.');
   process.exit(1);
 }
 const manifest = readJson(manifestPath);
@@ -30,13 +30,22 @@ const CATEGORIES = [
 const resultsDir = path.join(ROOT, "results");
 const files = fs.existsSync(resultsDir) ? fs.readdirSync(resultsDir).filter((f) => f.endsWith(".json") && !f.startsWith("dryrun__")) : [];
 const newMs = (config.new_days ?? 30) * 86400e3;
+// The scorer every published run must have been scored with (same defaults as src/config.ts).
+const scorer = {
+  judges: config.scoring?.judges ?? ["anthropic/claude-haiku-5.5"],
+  judgePromptVersion: config.scoring?.promptVersion ?? "judge-v4",
+};
+const sameScorer = (a) => JSON.stringify(a ?? null) === JSON.stringify(scorer);
 const models = [];
 for (const f of files) {
   const r = readJson(path.join(resultsDir, f));
   const s = r.summary;
-  const complete = r.dataset?.version === manifest.version && s?.n === manifest.images.length && s?.errors === 0;
+  const complete = r.dataset?.version === manifest.version && s?.n === manifest.images.length && s?.errors === 0 && sameScorer(r.scorer);
   if (!complete && !preview) {
-    console.warn(`  ${f}: not complete (${s?.answered ?? 0}/${manifest.images.length} answered, ${s?.errors ?? 0} errors), so not published. Re-run its bench command to finish it.`);
+    const why = sameScorer(r.scorer)
+      ? `${s?.answered ?? 0}/${manifest.images.length} answered, ${s?.errors ?? 0} errors. Re-run its bench command to finish it`
+      : `scored with ${r.scorer ? JSON.stringify(r.scorer) : "the old ontology scorer"}, not ${JSON.stringify(scorer)}. Run npm run rescore`;
+    console.warn(`  ${f}: not complete (${why}), so not published.`);
     continue;
   }
   const [provider, ...rest] = r.model.split("/");
@@ -47,6 +56,7 @@ for (const f of files) {
     provider: config.providers?.[provider] ?? provider.charAt(0).toUpperCase() + provider.slice(1),
     reasoning: r.reasoning,
     prompt_version: r.prompt_version,
+    scorer: r.scorer ?? null, // judge model(s) and judge prompt version: metadata only
     evaluated_at: r.evaluated_at,
     is_new: Date.now() - Date.parse(r.evaluated_at) < newMs,
     older: (config.older ?? []).includes(r.model),
