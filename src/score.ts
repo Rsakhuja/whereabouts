@@ -1,105 +1,77 @@
-import {
-  CITY_ALIASES, COUNTRY_ALIASES, ADMIN_ALIASES, SCOPED_ADMIN_ALIASES, SCOPED_CITY_ALIASES,
-  CityID, CountryID, AdminID,
-} from "./ontology";
-import { Guess, GroundTruth, ModelScore } from "./types";
+// Scores a guess field by field (1 point each, max 3). Fields are independent: a wrong
+// country doesn't block the state or city points. Per field:
+//   1. no answer ("unknown", empty)              → wrong, no judge call
+//   2. "or" offering an alternative ("A or B")   → wrong, no judge call (other hedges: judge)
+//   3. normalized exact match (key or alternate) → correct, no judge call
+//   4. otherwise                                 → LLM judge (src/judge.ts), saved verdicts first
+// Every field is read in the context of the answer key's country, not the guessed one.
 
-export function normalize(str: string): string {
-  return str
-    .toLowerCase()
-    .trim()
-    .replace(/\([^)]*\)/g, "")
-    .normalize("NFD")
-    .replace(/\p{Mn}/gu, "")
-    .replace(/[^a-z0-9\s]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+import { Judge } from "./judge";
+import { isNonAnswer } from "./models";
+import { normalize } from "./normalize";
+import { Answer, Field, Guess, MatchVia, ModelScore } from "./types";
+
+const HEDGE = /\bor\b/i;
+
+export interface FieldKey {
+  value: string;
+  alternates: string[];
+  country: string;
 }
 
-// Tries the full string first, then falls back to the parenthetical content alone.
-// This recovers cases like "東京都 (Tokyo)" — stripping the parenthetical for the
-// primary match leaves only non-Latin script, which normalizes to "" — so a
-// non-Latin-script guess with a Latin gloss in parens can still resolve.
-function resolveWithParenFallback<T extends string>(input: string, aliases: Record<string, T>): T | null {
-  const direct = aliases[normalize(input)];
-  if (direct) return direct;
-
-  // normalize() strips every non-Latin character, so "臺北市" or "Мінск" would become "".
-  // Native-script aliases are stored as the lowercased original instead.
-  const raw = aliases[input.trim().toLowerCase()];
-  if (raw) return raw;
-
-  const parenMatch = input.match(/\(([^)]*)\)/);
-  if (parenMatch) {
-    const fromParen = aliases[normalize(parenMatch[1])];
-    if (fromParen) return fromParen;
-  }
-
-  return null;
+export function isExactMatch(guess: string, key: FieldKey): boolean {
+  const g = normalize(guess);
+  const candidates = [key.value, ...key.alternates];
+  if (g) return candidates.some((c) => normalize(c) === g);
+  // Non-Latin script normalizes to "": compare the raw lowercased strings instead.
+  const raw = guess.trim().toLowerCase();
+  return candidates.some((c) => c.trim().toLowerCase() === raw);
 }
 
-// Same as resolveWithParenFallback, plus a fallback across comma-separated segments —
-// e.g. "Suginami-ku, Tokyo" resolves via its "Tokyo" segment. Used for country/admin,
-// where a compound guess naming the right region should get credit. NOT used for
-// city: a ward/neighborhood named alongside the city (e.g. "Suginami-ku, Tokyo")
-// should not count as correctly guessing the city itself.
-function resolveWithSegmentFallback<T extends string>(input: string, aliases: Record<string, T>): T | null {
-  const direct = resolveWithParenFallback(input, aliases);
-  if (direct) return direct;
-
-  for (const segment of input.split(",")) {
-    const fromSegment = aliases[normalize(segment)];
-    if (fromSegment) return fromSegment;
-  }
-
-  return null;
+// An "or" is a hedge only when it offers an alternative to the place being graded:
+// in the first place named ("Gdańsk or Gdynia"), or opening a bracket or comma part
+// ("Gdańsk (or Gdynia)", "Gdańsk, or Gdynia"). An "or" inside extra detail about the
+// place ("Kraków (Kazimierz or Podgórze)") isn't decided here; the judge reads it.
+// "/" hedges are always left to the judge.
+export function isHedge(guess: string, key: FieldKey): boolean {
+  // A key that itself contains the word "or" (e.g. Israel's "Or Yehuda") isn't a hedge marker.
+  if ([key.value, ...key.alternates].some((c) => HEDGE.test(c))) return false;
+  const first = guess.split(/[(,]/)[0];
+  if (HEDGE.test(first)) return true;
+  const parts = [...guess.matchAll(/\(([^)]*)\)/g)].map((m) => m[1]).concat(guess.split(",").slice(1));
+  return parts.some((p) => /^\s*or\b/i.test(p));
 }
 
-export function resolveCountry(input: string): CountryID | null {
-  return resolveWithSegmentFallback(input, COUNTRY_ALIASES);
+export async function scoreField(field: Field, guess: string, key: FieldKey, judge: Judge): Promise<{ correct: boolean; via: MatchVia }> {
+  if (isNonAnswer(guess)) return { correct: false, via: "nonanswer" };
+  if (isHedge(guess, key)) return { correct: false, via: "hedge" };
+  if (isExactMatch(guess, key)) return { correct: true, via: "exact" };
+  const v = await judge.judgeField({ field, country: key.country, value: key.value, alternates: key.alternates, guess: guess.trim() });
+  return { correct: v.correct, via: "judge" };
 }
 
-// `country` is the country this name should be read in (the truth's country for ground
-// truth, the guess's own country for a guess). Country-specific names are tried first, so
-// "Punjab" with country India resolves to Indian Punjab rather than Pakistan's.
-export function resolveAdmin(input: string, country: CountryID | null = null): AdminID | null {
-  const scoped = country ? SCOPED_ADMIN_ALIASES[country] : undefined;
-  return (scoped && resolveWithSegmentFallback(input, scoped)) || resolveWithSegmentFallback(input, ADMIN_ALIASES);
-}
-
-export function resolveCity(input: string, country: CountryID | null = null): CityID | null {
-  const scoped = country ? SCOPED_CITY_ALIASES[country] : undefined;
-  return (scoped && resolveWithParenFallback(input, scoped)) || resolveWithParenFallback(input, CITY_ALIASES);
-}
-
-export function scoreGuess(guess: Guess, truth: GroundTruth): ModelScore {
-  const guessCountry = resolveCountry(guess.country);
-  const guessAdmin = resolveAdmin(guess.state_province, guessCountry);
-  const guessCity = resolveCity(guess.city, guessCountry);
-
-  const unresolved_fields: string[] = [];
-
-  const countryMatch = (() => {
-    if (!guessCountry || !truth.country_id) { unresolved_fields.push("country"); return false; }
-    return guessCountry === truth.country_id;
-  })();
-
-  const stateMatch = (() => {
-    if (!guessAdmin || !truth.admin_id) { unresolved_fields.push("state_province"); return false; }
-    return guessAdmin === truth.admin_id;
-  })();
-
-  const cityMatch = (() => {
-    if (!guessCity || !truth.city_id) { unresolved_fields.push("city"); return false; }
-    return guessCity === truth.city_id;
-  })();
-
-  const points = [countryMatch, stateMatch, cityMatch].filter(Boolean).length;
-  const result: ModelScore = {
-    guess,
-    points,
-    breakdown: { country: countryMatch, state_province: stateMatch, city: cityMatch },
+export function fieldKeys(answer: Answer): Record<Field, FieldKey> {
+  const alt = answer.alternates ?? { country: [], admin: [], city: [] };
+  return {
+    country: { value: answer.country, alternates: alt.country, country: answer.country },
+    state_province: { value: answer.admin, alternates: alt.admin, country: answer.country },
+    city: { value: answer.city, alternates: alt.city, country: answer.country },
   };
-  if (unresolved_fields.length) result.unresolved_fields = unresolved_fields;
-  return result;
+}
+
+// `excluded` levels aren't scored for this photo (no judge call, no point, not in the maximum).
+export async function scoreGuess(guess: Guess, answer: Answer, judge: Judge, excluded: Field[] = []): Promise<ModelScore> {
+  const keys = fieldKeys(answer);
+  const [country, state_province, city] = await Promise.all(
+    (["country", "state_province", "city"] as Field[]).map((f) =>
+      excluded.includes(f) ? Promise.resolve({ correct: false, via: "excluded" as const }) : scoreField(f, guess[f], keys[f], judge),
+    ),
+  );
+  return {
+    guess,
+    maxPoints: 3 - excluded.length,
+    points: [country, state_province, city].filter((r) => r.correct).length,
+    breakdown: { country: country.correct, state_province: state_province.correct, city: city.correct },
+    match: { country: country.via, state_province: state_province.via, city: city.via },
+  };
 }

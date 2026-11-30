@@ -9,3 +9,6 @@ node_modules/
 .env.local
 .DS_Store
 .vercel
+# Judge verdicts: the permanent record of every grading decision. Contains model guesses and
+# answer keys, so it is private like results/. Never delete or clear it.
+verdicts/

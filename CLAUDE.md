@@ -6,21 +6,47 @@ Models are called through the Vercel AI Gateway. The website in site/ is static 
 totals only.
 
 ## Privacy rules (never break these)
-- data/ (photos + answer key) and results/ (per-photo guesses and clue text) are private.
-  Never commit, print in full, upload or share them. Both are in .gitignore; keep it that way.
+- data/ (photos + answer key), results/ (per-photo guesses and clue text) and verdicts/
+  (judge verdicts, which quote guesses and answers) are private. Never commit, print in full,
+  upload or share them. All three are in .gitignore; keep it that way.
 - Only site/data.json (totals) is published. Never add per-photo data to it.
 - Never print, log or commit .env, .env.local or the AI_GATEWAY_API_KEY.
-- Before any commit, check `git status` shows nothing from data/ or results/.
+- Before any commit, check `git status` shows nothing from data/, results/ or verdicts/.
+
+## Judge verdicts (never break this)
+- verdicts/judge-verdicts.jsonl is the permanent record of every grading decision.
+  NEVER delete, clear, truncate or rewrite it. Re-judging can change published scores.
+  New verdicts are only appended. Only when the user retires a prompt version are its
+  verdicts moved (not deleted) to verdicts/archive/ (judge-v1 to v3: archive/judge-v1-v3.jsonl).
+- Rescoring with the same judge and prompt version must make zero API calls.
+
+## Pin the judge, rescore on change
+- "scoring.judges" in whereabouts.config.json holds exact gateway model IDs (check
+  https://vercel.com/ai-gateway/models; no -latest / -preview / -exp, don't guess IDs).
+- Any change to the judge models or "scoring.promptVersion" means: npm run rescore on every
+  results file (this calls the judge for every non-exact field, so it costs money: ask first),
+  then npm run site. The site won't publish a run scored with a different judge, and bench
+  refuses to add answers to one.
+- Current judge: anthropic/claude-haiku-5.5, prompt judge-v4.
+- Judge prompt examples must never name places from any batch. Use places outside the test set.
+  (judge-v4 predates this rule and keeps its examples; any new prompt version must follow it.)
 
 ## Don't change without asking
 - The prompt in src/models.ts (changing it invalidates all existing results).
-- Scoring in src/score.ts and the screening settings in src/import.ts.
+- Scoring in src/score.ts, the judge prompts in src/judge.ts, the "scoring" block in
+  whereabouts.config.json (judge models, prompt version), and the screening settings in src/import.ts.
+  A prompt change needs a new prompt version string; never edit an existing one.
 - Never swap, drop or relabel photos because of how models did on them.
 
 ## Commands
 - npm run import -- <batch folder>   add a batch of photos to data/
 - npm run bench -- --model <id>      run a model (only runs photos it hasn't answered)
 - npm run bench -- --model <id> --dry-run --limit 3   free test, no API calls
+- npm run rescore                    re-score saved answers (uses saved verdicts first; new ones cost money)
+- npm test                           unit tests (no API calls)
+- npm run judge:live                 live judge check on known cases (costs a few cents, ask first)
+- npm run validate-judge             compare the judge with the old ontology scorer's fixed baseline
+                                     (results/ontology-baseline.jsonl; counts calls; --yes to run)
 - npm run site                       rebuild site/data.json from results/
 - npm run dev                        preview the site locally
 
@@ -38,10 +64,13 @@ totals only.
 2. New batch folder named batchN_YYYY-MM-DD, with sub-folders by region
    (0 Africa, 1 Asia & Middle East, 2 Oceania, 3 Europe, 4 North & Central America,
    5 South America), each with images and a results.txt answer key.
-3. npm run import -- <folder>. If it reports an unknown place name, add the name to
-   src/ontology.ts (genuine alternate names only) and import again.
-4. Re-run every model on the leaderboard (only new photos are sent), then npm run site.
-   A model only appears on the site once it has answered every photo.
+3. npm run import -- <folder>. It only checks the format (no empty fields, clean "(or X)"
+   alternates, no duplicate IDs); check the answer key itself by hand.
+4. Re-run every model on the leaderboard (only new photos are sent; ask first, it costs money).
+   New guesses that aren't exact matches also go to the judge, which adds a small cost.
+   Then npm run site. A model only appears on the site once it has answered every photo.
+5. The ontology baseline only covers the first batch, so new batches can't be validated
+   against it. Check new judge verdicts by hand (results/validation/ has the human-check setup).
 
 ## Working style
 - If something fails, show the actual error. Don't make up results, model IDs or numbers.

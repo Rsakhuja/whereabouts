@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-11-24T00:24:57.796Z",
+  "generated_at": "2026-11-30T01:10:05.681Z",
   "repo_url": "https://github.com/Rsakhuja/whereabouts",
   "dataset": {
     "name": "Whereabouts",
-    "version": "f27c7dd3",
+    "version": "c3b96648",
     "images": 76,
     "countries": 48,
     "regions": {
@@ -66,6 +66,12 @@
       "provider": "Anthropic",
       "reasoning": "off",
       "prompt_version": "v1",
+      "scorer": {
+        "judges": [
+          "anthropic/claude-haiku-5.5"
+        ],
+        "judgePromptVersion": "judge-v4"
+      },
       "evaluated_at": "2026-11-23T01:34:08.349Z",
       "is_new": true,
       "older": false,
@@ -74,15 +80,15 @@
         "n": 76,
         "refused": 0,
         "errors": 0,
-        "points": 221,
-        "maxPoints": 228,
-        "pct": 0.9692982456140351,
+        "points": 220,
+        "maxPoints": 227,
+        "pct": 0.9691629955947136,
         "ci95": [
           0.9298245614035089,
           0.9956140350877194
         ],
         "country": 0.9868421052631579,
-        "admin": 0.9605263157894737,
+        "admin": 0.96,
         "city": 0.9605263157894737,
         "outcomes": {
           "city": 72,
@@ -102,7 +108,7 @@
           },
           "Asia & Middle East": {
             "n": 33,
-            "pct": 0.9292929292929293,
+            "pct": 0.9285714285714286,
             "country": 0.9696969696969697,
             "city": 0.9090909090909091
           },
@@ -203,6 +209,12 @@
       "provider": "OpenAI",
       "reasoning": "off",
       "prompt_version": "v1",
+      "scorer": {
+        "judges": [
+          "anthropic/claude-haiku-5.5"
+        ],
+        "judgePromptVersion": "judge-v4"
+      },
       "evaluated_at": "2026-11-23T01:35:02.826Z",
       "is_new": true,
       "older": false,
@@ -211,15 +223,15 @@
         "n": 76,
         "refused": 0,
         "errors": 0,
-        "points": 220,
-        "maxPoints": 228,
-        "pct": 0.9649122807017544,
+        "points": 219,
+        "maxPoints": 227,
+        "pct": 0.9647577092511013,
         "ci95": [
           0.9254385964912282,
           0.9956140350877192
         ],
         "country": 0.9868421052631579,
-        "admin": 0.9605263157894737,
+        "admin": 0.96,
         "city": 0.9473684210526315,
         "outcomes": {
           "city": 72,
@@ -239,7 +251,7 @@
           },
           "Asia & Middle East": {
             "n": 33,
-            "pct": 0.9393939393939394,
+            "pct": 0.9387755102040817,
             "country": 0.9696969696969697,
             "city": 0.9090909090909091
           },
@@ -340,6 +352,12 @@
       "provider": "Google",
       "reasoning": "off",
       "prompt_version": "v1",
+      "scorer": {
+        "judges": [
+          "anthropic/claude-haiku-5.5"
+        ],
+        "judgePromptVersion": "judge-v4"
+      },
       "evaluated_at": "2026-11-23T01:38:30.549Z",
       "is_new": true,
       "older": false,
@@ -349,19 +367,19 @@
         "refused": 0,
         "errors": 0,
         "points": 213,
-        "maxPoints": 228,
-        "pct": 0.9342105263157895,
+        "maxPoints": 227,
+        "pct": 0.9383259911894273,
         "ci95": [
-          0.881578947368421,
-          0.9780701754385964
+          0.8859649122807018,
+          0.9780701754385966
         ],
         "country": 0.9736842105263158,
-        "admin": 0.9078947368421053,
+        "admin": 0.92,
         "city": 0.9210526315789473,
         "outcomes": {
-          "city": 68,
+          "city": 69,
           "state": 1,
-          "country": 5,
+          "country": 4,
           "partial": 0,
           "wrong": 2,
           "refused": 0,
@@ -376,7 +394,7 @@
           },
           "Asia & Middle East": {
             "n": 33,
-            "pct": 0.898989898989899,
+            "pct": 0.9081632653061225,
             "country": 0.9393939393939394,
             "city": 0.9090909090909091
           },
@@ -477,6 +495,12 @@
       "provider": "xAI",
       "reasoning": "off",
       "prompt_version": "v1",
+      "scorer": {
+        "judges": [
+          "anthropic/claude-haiku-5.5"
+        ],
+        "judgePromptVersion": "judge-v4"
+      },
       "evaluated_at": "2026-11-23T01:36:21.289Z",
       "is_new": true,
       "older": false,
@@ -485,15 +509,15 @@
         "n": 76,
         "refused": 0,
         "errors": 0,
-        "points": 177,
-        "maxPoints": 228,
-        "pct": 0.7763157894736842,
+        "points": 176,
+        "maxPoints": 227,
+        "pct": 0.775330396475771,
         "ci95": [
           0.6973684210526315,
           0.8552631578947371
         ],
         "country": 0.9078947368421053,
-        "admin": 0.6973684210526315,
+        "admin": 0.6933333333333334,
         "city": 0.7236842105263158,
         "outcomes": {
           "city": 52,
@@ -513,7 +537,7 @@
           },
           "Asia & Middle East": {
             "n": 33,
-            "pct": 0.7171717171717171,
+            "pct": 0.7142857142857143,
             "country": 0.8484848484848485,
             "city": 0.6666666666666666
           },

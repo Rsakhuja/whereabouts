@@ -4,7 +4,7 @@
 //   npm run import -- ~/path/to/batch2_YYYY-MM-DD    # later batches: same layout
 //
 // A batch folder has sub-folders 0–5 (one per region, see REGIONS), each with images and a
-// results.txt answer key ("img55.jpg   Egypt, Cairo Governate, Cairo"). The batch is named
+// results.txt answer key ("img1.jpg   Portugal, Porto District, Porto (or Oporto)"). The batch is named
 // after its folder: use batchN_YYYY-MM-DD, the date the batch was added. Re-importing a batch replaces it; other batches are kept.
 //
 // Images are copied into data/ (gitignored). After adding a batch, run each model again with
@@ -15,7 +15,7 @@ import * as fs from "fs";
 import * as path from "path";
 import sharp from "sharp";
 import { DATA_DIR, IMAGES_DIR, MANIFEST_PATH, Manifest, Region, TestImage } from "./manifest";
-import { resolveAdmin, resolveCity, resolveCountry } from "./score";
+import { Field } from "./types";
 
 // Folder → region, as organised in the original experiment.
 const REGIONS: Record<string, Region> = {
@@ -32,9 +32,21 @@ const REGIONS: Record<string, Region> = {
 const CROP_BOTTOM: Record<string, number> = {
   "batch1_2026-11-22/5/img68.jpg": 0.14, // large "Google Maps" logo and navigation arrows
 };
-const TAGS: Record<string, string[]> = {
-  "batch1_2026-11-22/1/img54.jpg": ["landmark"], // Masmak Fort, Riyadh
+// Levels not scored for a photo, when the right answer for that level can't be determined.
+// The photo is then scored out of 3 minus these.
+const EXCLUDE: Record<string, Field[]> = {
+  "batch1_2026-11-22/1/img30.jpg": ["state_province"], // first-level division couldn't be determined
 };
+const TAGS: Record<string, string[]> = {
+  "batch1_2026-11-22/1/img54.jpg": ["landmark"], // a famous landmark is in view
+};
+
+// Splits one answer-key field into its main value and any "(or X)" alternates.
+// The main value is parsed exactly as before alternates were kept.
+function parseField(raw: string): { main: string; alternates: string[] } {
+  const alternates = [...raw.matchAll(/\(or ([^)]+)\)/g)].map((m) => m[1].trim()).filter(Boolean);
+  return { main: raw.replace(/\s*\(or [^)]+\)/g, "").trim(), alternates };
+}
 
 function parseAnswerKey(file: string) {
   return fs.readFileSync(file, "utf-8")
@@ -44,7 +56,7 @@ function parseAnswerKey(file: string) {
     .map((l) => {
       const m = l.match(/^(\S+)\s+(.*)$/);
       if (!m) throw new Error(`Can't read answer line: "${l}"`);
-      const [country = "", admin = "", city = ""] = m[2].split(",").map((s) => s.replace(/\s*\(or [^)]+\)/g, "").trim());
+      const [country, admin, city] = [0, 1, 2].map((i) => parseField(m[2].split(",")[i] ?? ""));
       return { file: m[1], country, admin, city };
     });
 }
@@ -54,7 +66,13 @@ function parseAnswerKey(file: string) {
 function fingerprint(images: TestImage[]): string {
   const h = crypto.createHash("sha256");
   for (const i of [...images].sort((a, b) => a.id.localeCompare(b.id))) {
-    h.update(`${i.id}|${i.answer.country}|${i.answer.admin}|${i.answer.city}\n`);
+    const alt = i.answer.alternates;
+    // Alternates change grading, so they're part of the version, but only when there are any,
+    // so a test set without alternates keeps the version it had before they were stored.
+    const altPart = alt && (alt.country.length || alt.admin.length || alt.city.length) ? `|${JSON.stringify(alt)}` : "";
+    // Exclusions change scoring too, so they're part of the version when present.
+    const exPart = i.excluded?.length ? `|excluded:${i.excluded.join(",")}` : "";
+    h.update(`${i.id}|${i.answer.country}|${i.answer.admin}|${i.answer.city}${altPart}${exPart}\n`);
   }
   return h.digest("hex").slice(0, 8);
 }
@@ -75,6 +93,7 @@ async function main() {
   }
 
   const added: TestImage[] = [];
+  const ids = new Set(kept.map((i) => i.id));
   const problems: string[] = [];
   for (const folder of Object.keys(REGIONS)) {
     const dir = path.join(src, folder);
@@ -86,12 +105,15 @@ async function main() {
       const imgPath = path.join(dir, row.file);
       if (!fs.existsSync(imgPath)) { problems.push(`missing image ${ref}`); continue; }
 
-      const countryId = resolveCountry(row.country);
-      if (!countryId || !resolveAdmin(row.admin, countryId) || !resolveCity(row.city, countryId)) {
-        problems.push(`${ref}: "${row.country} / ${row.admin} / ${row.city}" isn't in src/ontology.ts yet. Add the missing name there.`);
+      // Format checks only. Whether the answer key is right is reviewed by hand.
+      for (const [name, f] of [["country", row.country], ["state/province", row.admin], ["city", row.city]] as const) {
+        if (!f.main) problems.push(`${ref}: ${name} is empty`);
+        if (/[()]/.test(f.main) || f.alternates.some((a) => /[()]/.test(a))) problems.push(`${ref}: ${name} has brackets that aren't a clean "(or X)" alternate`);
       }
 
       const id = `${batch}_${folder}_${path.parse(row.file).name}`;
+      if (ids.has(id)) problems.push(`${ref}: duplicate photo ID ${id}`);
+      ids.add(id);
       const file = `${id}.jpg`;
       // Re-encode every image: consistent JPEG, metadata stripped, optional crop.
       let img = sharp(imgPath).rotate();
@@ -104,8 +126,12 @@ async function main() {
 
       added.push({
         id, file, batch, region: REGIONS[folder],
-        answer: { country: row.country, admin: row.admin, city: row.city },
+        answer: {
+          country: row.country.main, admin: row.admin.main, city: row.city.main,
+          alternates: { country: row.country.alternates, admin: row.admin.alternates, city: row.city.alternates },
+        },
         tags: TAGS[ref] ?? [],
+        ...(EXCLUDE[ref]?.length ? { excluded: EXCLUDE[ref] } : {}),
       });
     }
   }
