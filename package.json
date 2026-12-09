@@ -7,12 +7,15 @@
   "scripts": {
     "import": "ts-node src/import.ts",
     "bench": "ts-node src/run.ts",
+    "import-twohop": "ts-node src/import-twohop.ts",
+    "twohop": "ts-node src/twohop.ts",
     "site": "node scripts/build-site.mjs",
     "dev": "node scripts/build-site.mjs && npx serve site",
     "typecheck": "tsc --noEmit",
     "rescore": "ts-node src/rescore.ts",
-    "test": "node --require ts-node/register --test src/score.test.ts src/run.test.ts",
+    "test": "node --require ts-node/register --test src/score.test.ts src/run.test.ts src/judge-core.test.ts src/twohop.test.ts",
     "judge:live": "ts-node src/judge-live.ts",
+    "judge-twohop:live": "ts-node src/judge-twohop-live.ts",
     "validate-judge": "ts-node src/validate-judge.ts"
   },
   "dependencies": {

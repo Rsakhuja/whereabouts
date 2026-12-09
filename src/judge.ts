@@ -9,16 +9,17 @@
 // Every scoring path looks a verdict up here first and only calls the judge when there is
 // none for that (answer, guess, field, country, judge model, prompt version).
 //
+// The generic machinery (cache, append-only store, majority vote, retries, concurrency,
+// in-flight dedupe) is in src/judge-core.ts.
+//
 // The judge sees text only: the field, the answer key's country, the answer (plus alternates)
 // and the guess. Never the photo, which model guessed, or its clues.
 
 import * as crypto from "crypto";
-import * as fs from "fs";
 import * as path from "path";
-import { generateObject } from "ai";
 import { z } from "zod";
+import { createJudgeCore, gatewayCallFor, JudgeError, majority } from "./judge-core";
 import { ROOT } from "./manifest";
-import { providerOptions } from "./models";
 import { keyForm } from "./normalize";
 import { Field } from "./types";
 
@@ -68,7 +69,7 @@ export interface Verdict {
 
 export type JudgeCall = (model: string, system: string, prompt: string, promptVersion: string) => Promise<Verdict>;
 
-export class JudgeError extends Error {}
+export { JudgeError };
 
 // The reason comes before the verdict, so the model reasons before deciding (judge-v1 asked
 // for the verdict first and once wrote "arguably correct" while returning false).
@@ -76,22 +77,13 @@ const SCHEMAS: Record<string, z.ZodType<Verdict>> = {
   "judge-v4": z.object({ reason: z.string(), correct: z.boolean() }),
 };
 
-export const gatewayCall: JudgeCall = async (model, system, prompt, promptVersion) => {
-  const schema = SCHEMAS[promptVersion];
-  if (!schema) throw new Error(`No output schema for judge prompt version "${promptVersion}"`);
-  const { object } = await generateObject({
-    model,
-    schema,
-    system,
-    prompt,
-    // No temperature: Haiku 5.5 doesn't support it (the gateway ignores it with a warning).
-    // Repeatability comes from the saved verdicts instead.
-    maxOutputTokens: 300,
-    providerOptions: providerOptions(model, "off") as any,
-    abortSignal: AbortSignal.timeout(60_000),
-  });
-  return object;
-};
+export const gatewayCall: JudgeCall = gatewayCallFor(SCHEMAS) as JudgeCall;
+
+// What a returned verdict must look like: a boolean "correct"; a missing reason becomes "".
+const RETURNED = z.preprocess(
+  (v: any) => ({ ...v, reason: String(v?.reason ?? "") }),
+  z.object({ correct: z.boolean(), reason: z.string() }),
+) as unknown as z.ZodType<Verdict>;
 
 export function judgePrompt(input: JudgeInput): string {
   const answers = [input.value, ...input.alternates].map((a) => `"${a}"`).join(" or ");
@@ -136,94 +128,30 @@ export function createJudge(opts: JudgeOptions): Judge {
   const system = JUDGE_PROMPTS[promptVersion];
   if (!system) throw new Error(`Unknown judge prompt version "${promptVersion}". Known: ${Object.keys(JUDGE_PROMPTS).join(", ")}`);
 
-  const storePath = opts.storePath === undefined ? VERDICTS_PATH : opts.storePath;
-  const call = opts.call ?? gatewayCall;
-  const retryDelayMs = opts.retryDelayMs ?? 3000;
-  const stats = { apiCalls: 0, savedVerdictsUsed: 0 };
-
-  const saved = new Map<string, Verdict>();
-  if (storePath && fs.existsSync(storePath)) {
-    const lines = fs.readFileSync(storePath, "utf-8").split("\n");
-    lines.forEach((line, i) => {
-      if (!line.trim()) return;
-      let rec: any;
-      try {
-        rec = JSON.parse(line);
-      } catch {
-        throw new Error(`${path.relative(process.cwd(), storePath)} line ${i + 1} is not valid JSON. Fix it by hand; never delete the file.`);
-      }
-      saved.set(rec.key, { correct: rec.correct, reason: rec.reason });
-    });
-  }
-
-  // Concurrency limit across all judge calls in this process.
-  let active = 0;
-  const waiting: (() => void)[] = [];
-  const limit = Math.max(1, opts.concurrency ?? 4);
-  async function withSlot<T>(fn: () => Promise<T>): Promise<T> {
-    if (active >= limit) await new Promise<void>((r) => waiting.push(r));
-    active++;
-    try {
-      return await fn();
-    } finally {
-      active--;
-      waiting.shift()?.();
-    }
-  }
-
-  const inFlight = new Map<string, Promise<Verdict>>();
-
-  async function callWithRetry(model: string, input: JudgeInput): Promise<Verdict> {
-    let lastErr: unknown;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        stats.apiCalls++;
-        const v = await withSlot(() => call(model, system, judgePrompt(input), promptVersion));
-        if (typeof v?.correct !== "boolean") throw new Error("judge returned no boolean verdict");
-        return { correct: v.correct, reason: String(v.reason ?? "") };
-      } catch (err) {
-        lastErr = err;
-        if (attempt < 2) await new Promise((r) => setTimeout(r, retryDelayMs * (attempt + 1)));
-      }
-    }
-    throw new JudgeError(`Judge ${model} failed after 3 attempts on a ${input.field} field: ${String((lastErr as any)?.message ?? lastErr)}`);
-  }
-
-  async function oneJudge(model: string, input: JudgeInput): Promise<Verdict> {
-    const key = verdictKey(input, model, promptVersion);
-    const have = saved.get(key);
-    if (have) {
-      stats.savedVerdictsUsed++;
-      return have;
-    }
-    const pending = inFlight.get(key);
-    if (pending) return pending;
-    const p = (async () => {
-      const v = await callWithRetry(model, input);
-      saved.set(key, v);
-      if (storePath) {
-        fs.mkdirSync(path.dirname(storePath), { recursive: true });
-        const rec = { key, ...input, correct: v.correct, reason: v.reason, judge: model, promptVersion, judged_at: new Date().toISOString() };
-        fs.appendFileSync(storePath, JSON.stringify(rec) + "\n");
-      }
-      return v;
-    })();
-    inFlight.set(key, p);
-    try {
-      return await p;
-    } finally {
-      inFlight.delete(key);
-    }
-  }
+  const core = createJudgeCore<JudgeInput, Verdict>({
+    judges,
+    promptVersion,
+    system,
+    buildPrompt: judgePrompt,
+    schema: RETURNED,
+    fields: ["correct", "reason"],
+    verdictKey,
+    storePath: opts.storePath === undefined ? VERDICTS_PATH : opts.storePath,
+    call: opts.call ?? gatewayCall,
+    describe: (input) => `a ${input.field} field`,
+    configName: "scoring.judges",
+    concurrency: opts.concurrency,
+    retryDelayMs: opts.retryDelayMs,
+  });
 
   async function judgeField(input: JudgeInput): Promise<Verdict> {
     if (opts.dryRun) return { correct: false, reason: "dry run: judge not called" };
-    const verdicts = await Promise.all(judges.map((m) => oneJudge(m, input)));
+    const verdicts = await core.judgeAll(input);
     const yes = verdicts.filter((v) => v.correct).length;
-    const correct = yes * 2 > verdicts.length;
+    const correct = majority(verdicts, (v) => v.correct);
     const reason = verdicts.length === 1 ? verdicts[0].reason : `${yes}/${verdicts.length} judges said correct`;
     return { correct, reason };
   }
 
-  return { judgeField, stats, judges, promptVersion };
+  return { judgeField, stats: core.stats, judges, promptVersion };
 }

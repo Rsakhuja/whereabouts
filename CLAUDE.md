@@ -19,6 +19,9 @@ totals only.
   New verdicts are only appended. Only when the user retires a prompt version are its
   verdicts moved (not deleted) to verdicts/archive/ (judge-v1 to v3: archive/judge-v1-v3.jsonl).
 - Rescoring with the same judge and prompt version must make zero API calls.
+- verdicts/twohop-verdicts.jsonl (two-hop track) has the same rule: NEVER delete, clear,
+  truncate or rewrite it; only append. Retired two-hop prompt versions are moved, not deleted,
+  to verdicts/archive/.
 
 ## Pin the judge, rescore on change
 - "scoring.judges" in whereabouts.config.json holds exact gateway model IDs (check
@@ -47,6 +50,9 @@ totals only.
 - npm run judge:live                 live judge check on known cases (costs a few cents, ask first)
 - npm run validate-judge             compare the judge with the old ontology scorer's fixed baseline
                                      (results/ontology-baseline.jsonl; counts calls; --yes to run)
+- npm run import-twohop -- data/twohop-questions.csv   build data/twohop.json (two-hop questions)
+- npm run twohop -- --model <id>     run the two-hop track (--dry-run --limit 3 is free)
+- npm run twohop -- --rescore        re-score two-hop answers (saved verdicts first)
 - npm run site                       rebuild site/data.json from results/
 - npm run dev                        preview the site locally
 
@@ -75,3 +81,23 @@ totals only.
 ## Working style
 - If something fails, show the actual error. Don't make up results, model IDs or numbers.
 - Keep changes small; don't refactor working code unprompted.
+
+## Two-hop track
+- Each photo also gets a question that needs the place without naming it ("Name a famous
+  landmark in this city."). Questions: data/twohop-questions.csv → data/twohop.json; results:
+  results/twohop/; verdicts: verdicts/twohop-verdicts.jsonl. All private; nothing per-photo
+  goes into site/data.json.
+- Model prompt "twohop-v1" (src/twohop.ts) never mentions the city, country or the main task.
+  Judge "scoring.twohop" in whereabouts.config.json, prompt "twohop-judge-v1" (src/judge-twohop.ts).
+  Same "don't change without asking" and "new version string, never edit" rules as the main track.
+- Current two-hop judge: anthropic/claude-sonnet-5.5 (chosen over Haiku, which accepted made-up
+  place names in the live check). Because it is the judge, Sonnet is NOT added to the leaderboard
+  (it would grade its own answers). A judge must never be a model on the leaderboard.
+- One score: correct = listed or valid_unlisted. There is no "listed only" score: the accepted
+  list is a reference, not the only right answers. The listed / valid_unlisted split is kept as a
+  diagnostic (how much rests on the judge; valid_unlisted verdicts get hand-checked).
+  Excluded photos aren't scored.
+- Once any model has results for a question set_version, that set is frozen: a changed set
+  needs npm run import-twohop -- <csv> --set-version twohop-set-vN.
+- It never changes the main benchmark: src/models.ts, src/score.ts, the judge-v4 prompt or
+  verdicts/judge-verdicts.jsonl.
