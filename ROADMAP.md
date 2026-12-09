@@ -26,17 +26,13 @@ The prompt and test set are versioned, so models added later are scored on exact
 Record each photo's coordinates when it is captured, then report how far off each guess is in
 kilometres, alongside the three-level score.
 
-## Two-hop track: report and site tab (TODO, after the first real run)
+## Two-hop track: next steps
 
-The two-hop runner, judge and question set exist (see CLAUDE.md, "Two-hop track"). Still to build:
+Done: runner, judge, report (`npm run twohop-report`) and the "Two-hop" tab and method section,
+published only when every leaderboard model is complete. Still to do:
 
-- `npm run twohop-report`: per model, the two-hop score (correct = listed or valid_unlisted) with a
-  bootstrap 95% CI and the listed / valid_unlisted split; the 2x2 of city right/wrong (main track)
-  vs. two-hop right/wrong; a breakdown by
-  question type; and a private review file (under results/, never published) listing every
-  valid_unlisted verdict with the question, answer and judge reason, for checking by hand.
-- Publish all leaderboard models' two-hop results together: the tab goes live (or updates) only
-  when every leaderboard model has answered every question with the current question set, prompt
-  and judge. No partial rows.
-- A "Two-hop" tab on the site with totals only (no per-photo data in site/data.json), and a
-  section on site/method.html describing the questions, the judge, and why one score counts any real answer (not only listed ones).
+- Let a new photo batch add questions under the same question set version, so only the new
+  photos are run (today a new batch means a new set version and re-running every photo).
+- Harder questions for the top models, which answer almost every current question correctly.
+- Optionally, how well-known each city and answer is (e.g. Wikidata sitelinks), as an analysis
+  rather than a score. Looking answers up externally would need the owner's OK (privacy).

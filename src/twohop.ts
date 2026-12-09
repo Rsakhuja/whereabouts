@@ -20,6 +20,7 @@ import { IMAGES_DIR, TestImage, readManifest } from "./manifest";
 import { isNonAnswer, providerOptions } from "./models";
 import { ResultFile, resultPath } from "./run";
 import { isExactMatch } from "./score";
+import { bootstrapCI } from "./stats";
 
 dotenv.config({ path: path.resolve(__dirname, "../.env") });
 
@@ -67,6 +68,7 @@ export interface TwohopSummary {
   errors: number;
   refused: number;
   score: number; // share of n answered correctly (listed or valid_unlisted)
+  ci95: [number, number]; // 95% bootstrap interval over the questions
   verdicts: Record<TwohopVerdictLabel, number>;
   byType: Record<string, { n: number; score: number }>;
 }
@@ -196,6 +198,7 @@ export function summarizeTwohop(items: TwohopItem[], rounds: Record<string, Twoh
     errors: rs.filter((r) => r?.outcome === "error").length,
     refused: rs.filter((r) => r?.outcome === "refused").length,
     score: share(rs),
+    ci95: bootstrapCI(rs.map((r) => r?.correct ?? 0)),
     verdicts,
     byType,
   };

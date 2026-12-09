@@ -326,3 +326,28 @@ test("the 2x2 joins city right/wrong from the main track with the two-hop result
   assert.deepEqual(t.missing, ["e", "f", "g"]);
   assert.deepEqual(t.cells, { cityRight_hopRight: 2, cityRight_hopWrong: 0, cityWrong_hopRight: 1, cityWrong_hopWrong: 1 }, "valid_unlisted counts as right");
 });
+
+// ---- report ----
+
+test("the report groups question types with fewer than 5 questions as other", async () => {
+  const { byGroupedType } = await import("./twohop-report");
+  const items = [
+    ...Array.from({ length: 5 }, (_, i) => ({ id: `l${i}`, question: "Q?", type: "landmark", accepted: ["X"] })),
+    { id: "m1", question: "Q?", type: "museum", accepted: ["X"] },
+    { id: "p1", question: "Q?", type: "person", accepted: ["X"] },
+  ];
+  const rounds = Object.fromEntries(items.map((it, i) => [it.id, { outcome: "listed", correct: i % 2 === 0 ? 1 : 0 }]));
+  const t = byGroupedType(items, { rounds } as unknown as TwohopResultFile);
+  assert.deepEqual(Object.keys(t).sort(), ["landmark", "other"]);
+  assert.deepEqual(t.landmark, { n: 5, score: 3 / 5 });
+  assert.deepEqual(t.other, { n: 2, score: 1 / 2 });
+});
+
+test("the two-hop summary carries a 95% range", async () => {
+  const { summarizeTwohop } = await import("./twohop");
+  const items = ["a", "b"].map((id) => ({ id, question: "Q?", type: "t", accepted: ["X"] }));
+  const s = summarizeTwohop(items, { a: { outcome: "listed", correct: 1 }, b: { outcome: "wrong", correct: 0 } });
+  assert.equal(s.score, 0.5);
+  assert.equal(s.ci95.length, 2);
+  assert.ok(s.ci95[0] <= 0.5 && s.ci95[1] >= 0.5);
+});

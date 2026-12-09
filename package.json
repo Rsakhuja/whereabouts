@@ -9,6 +9,7 @@
     "bench": "ts-node src/run.ts",
     "import-twohop": "ts-node src/import-twohop.ts",
     "twohop": "ts-node src/twohop.ts",
+    "twohop-report": "ts-node src/twohop-report.ts",
     "site": "node scripts/build-site.mjs",
     "dev": "node scripts/build-site.mjs && npx serve site",
     "typecheck": "tsc --noEmit",

@@ -25,7 +25,7 @@
         <p class="lede">How the test set was built, how answers are scored, and what's kept private and why.</p>
         <nav class="toc" aria-label="On this page">
           <a href="#task">The task</a><a href="#data">Test set</a><a href="#scoring">Scoring</a>
-          <a href="#private">What's published</a><a href="#limits">Limitations</a>
+          <a href="#twohop">Two-hop track</a><a href="#private">What's published</a><a href="#limits">Limitations</a>
         </nav>
       </div>
 
@@ -103,6 +103,34 @@
       <p>A reply that declines to answer, or answers "unknown" for all three levels, counts as a refusal and scores zero, and is shown as wrong on the leaderboard. Results are only published once every photo has a reply.</p>
       <h3>Uncertainty</h3>
       <p>With <span data-stat="images">76</span> photos, each photo is worth about 1.3% of the score. The range under each score is a 95% bootstrap confidence interval (5,000 resamples of the photo set). When two models' ranges overlap heavily, the benchmark can't reliably tell them apart.</p>
+
+      <h2 id="twohop">The two-hop track</h2>
+      <p>The Urban track asks a model to name a place. The two-hop track asks whether it can <em>use</em> what it knows about that place. For each photo, the model gets the same photo plus one question that needs the place without naming it, for example <em>"Name a famous landmark in this city."</em> To answer, it has to make two hops: recognise the place, then recall a fact about it.</p>
+      <h3>The questions</h3>
+      <p>Each photo has one question, written by hand from a small set of templates: a famous landmark, a religious building, a river or lake the city is on, a nearby mountain or hill, a professional sports team, a well-known park, square or street, a historic district, a fort, castle or palace, a museum, and a few one-off questions (a neighbouring town, a former name, an architect). The questions and their answers are private, like the rest of the test set. Each question has a list of accepted answers, but the list is a reference, not the only right answers.</p>
+      <h3>The prompt</h3>
+      <p>The model gets the photo and the question in a fresh call. It never sees its Urban answer, and the prompt never mentions the city, the country or the geolocation task. It is asked for exactly one answer, plus a confidence (high, medium or low), and told to show uncertainty through the confidence rather than by listing alternatives.</p>
+      <h3>Scoring</h3>
+      <p>An answer is <strong>correct</strong> if it is on the accepted list, or if it is another real, specific answer that is actually in that city (or near it, for questions about nearby sites). Counting only listed answers would mostly measure whether the model happened to think of the same examples we did, so there is one score. The split between listed answers and other real answers is shown alongside it.</p>
+      <ol>
+        <li><strong>No answer scores zero.</strong></li>
+        <li><strong>An exact match with an accepted answer is correct</strong> straight away (case, accents and punctuation ignored).</li>
+        <li><strong>Anything else goes to an LLM judge</strong> (Claude Sonnet 5.5), which sees the city and country, the question, the accepted list and the answer, never the photo or which model answered. It decides whether the answer is <em>listed</em> (another name or spelling of an accepted answer), <em>another real answer</em>, or <em>wrong</em>: a real place in a different city, a generic answer ("a mosque"), an answer that hedges between options, or one that doesn't fit the question. Only the first answer named is graded.</li>
+      </ol>
+      <p>As on the Urban track, every verdict is saved and reused, so rescoring is free and repeatable. The judge for this track is a different, larger model than the Urban judge, and it is not on the leaderboard, so it never grades its own answers.</p>
+      <h3>Checking the judge</h3>
+      <p>Before any model ran, the judge was tested on 41 made-up cases in cities outside the test set, three times each. The cases covered local-language names, misspellings, real places in the wrong city, generic answers, hedges, names that only look like hedges ("Mont d'Or"), obscure but real answers, and plausible but made-up names. A smaller judge (Claude Haiku 5.5) accepted several made-up names, inventing a location for them, so it was not used. Claude Sonnet 5.5 gave the expected verdict on all 41 cases in all three runs.</p>
+      <p>After the first full run, every distinct answer the judge marked as wrong or as another real answer (32 across the four models) was checked against public sources. None were overturned.</p>
+      <h3>Knowing the city vs. using it</h3>
+      <p>Each photo is answered on both tracks, in separate calls, so the two results can be compared photo by photo: did the model name the right city on the Urban track, and did it answer the question? A model that names the city but misses the question can't use what it recognised. A model that names the wrong city but still answers correctly usually isn't making a near miss: in this data, those models named clearly different cities on the Urban track, with low or medium confidence on the question. Each track is a separate call, so the question works as a second attempt at recognising the photo, and a model's recognition can differ from one call to the next. This column is partly a measure of that inconsistency.</p>
+      <h3>Limits of this track</h3>
+      <ul>
+        <li><strong>Easy for strong models.</strong> The cities are mostly well known, and the top models answer almost every question. The track separates weaker models more than strong ones.</li>
+        <li><strong>The question gives a hint.</strong> Every question says "this city", which tells the model the place is a city, though not which one.</li>
+        <li><strong>The photo may show the answer.</strong> Photos were chosen to avoid major landmarks, but they weren't screened specifically against their questions, so a few may show something that helps.</li>
+        <li><strong>The judge decides unlisted answers.</strong> Answers not on the list rest on the judge's knowledge, which is why they are counted separately and checked by hand.</li>
+        <li><strong>Small groups.</strong> Question types have 6 to 18 questions each, so the by-type figures are rough.</li>
+      </ul>
 
       <h2 id="private">What's published, and what isn't</h2>
       <p>The photos, the answer key and each model's individual guesses are kept private. Only totals are published: scores, per-level accuracy, region breakdowns and feature-type counts. Two reasons:</p>
