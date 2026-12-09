@@ -53,6 +53,8 @@ totals only.
 - npm run import-twohop -- data/twohop-questions.csv   build data/twohop.json (two-hop questions)
 - npm run twohop -- --model <id>     run the two-hop track (--dry-run --limit 3 is free)
 - npm run twohop -- --rescore        re-score two-hop answers (saved verdicts first)
+- npm run twohop-report              two-hop totals, 2x2, by type; writes a private review file
+- npm run judge-twohop:live          live check of the two-hop judge (costs a little, ask first)
 - npm run site                       rebuild site/data.json from results/
 - npm run dev                        preview the site locally
 
@@ -99,5 +101,7 @@ totals only.
   Excluded photos aren't scored.
 - Once any model has results for a question set_version, that set is frozen: a changed set
   needs npm run import-twohop -- <csv> --set-version twohop-set-vN.
+- The site publishes two-hop totals only when every leaderboard model has a complete two-hop run
+  with the current question set, prompt and judge (scripts/build-site.mjs); otherwise the tab is hidden.
 - It never changes the main benchmark: src/models.ts, src/score.ts, the judge-v4 prompt or
   verdicts/judge-verdicts.jsonl.

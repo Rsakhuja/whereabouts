@@ -21,12 +21,38 @@ the place-name judge) is open, so you can run it on your own photos.
 
 76 photos, test set version `c3b96648`, prompt v1, place names judged by Claude Haiku 5.5, reasoning off (Grok 4.7 can't turn reasoning off, so it runs at its lowest setting, "low"). Run November 2026. Models whose ranges overlap are effectively tied. One photo is scored on country and city only (its state level couldn't be determined), so the maximum is 227 points. The place-name judge matched blind human labels on 122 of 124 decided questions (both disagreements were labelling mistakes; 1 unsure, excluded); see the Methodology page.
 
+## Two-hop track
+
+The same photos, a different question. Instead of naming the place, the model answers a
+question that needs it, such as "Name a famous landmark in this city." It has to recognise
+the place, then use what it knows about it.
+
+| # | Model | Correct (95% range) | On our list | Another real answer | Wrong |
+|---|---|---|---|---|---|
+| 1 | Claude Opus 5.5 | 97.4% (93%–100%) | 71 | 3 | 2 |
+| 2 | GPT-6.2 Astra | 94.7% (89%–99%) | 67 | 5 | 4 |
+| 3 | Gemini 3.8 Flash | 93.4% (87%–99%) | 68 | 3 | 5 |
+| 4 | Grok 4.7 | 81.6% (72%–89%) | 61 | 1 | 14 |
+
+76 questions (question set `twohop-set-v1`), prompt `twohop-v1`, answers judged by Claude
+Sonnet 5.5 (`twohop-judge-v1`). Run December 2026. An answer is correct if it is on the
+accepted list or is another real, specific answer in that city; the list is a reference, not
+the only right answers. Comparing each photo's two results:
+
+| Model | Right city, answered | Right city, missed | Wrong city, still answered | Wrong city, missed |
+|---|---|---|---|---|
+| Claude Opus 5.5 | 73 | 0 | 1 | 2 |
+| GPT-6.2 Astra | 68 | 4 | 4 | 0 |
+| Gemini 3.8 Flash | 70 | 0 | 1 | 5 |
+| Grok 4.7 | 54 | 1 | 8 | 13 |
+
 ## How it works
 
 - **Prompt:** one fixed prompt (`src/models.ts`, versioned with `PROMPT_VERSION`), with reasoning off unless a run says otherwise.
 - **Scoring:** 1 point each for country, state and city (`src/score.ts`). An exact match (ignoring case, accents and punctuation) counts straight away; any other name goes to an LLM judge (`src/judge.ts`, model and prompt version in `whereabouts.config.json`), which sees only the answer key and the guess. Every verdict is saved in `verdicts/` and reused, so rescoring is free and repeatable.
 - **Uncertainty:** each score comes with a 95% bootstrap confidence interval over the photos.
 - **Refusals** score zero and are reported separately.
+- **Two-hop:** one question per photo (`data/twohop.json`, private), asked in a fresh call that never mentions the place (`src/twohop.ts`). Answers that aren't an exact match go to a separate judge (`src/judge-twohop.ts`, `scoring.twohop` in `whereabouts.config.json`) that decides listed / another real answer / wrong. Its verdicts are saved in `verdicts/twohop-verdicts.jsonl`.
 - **Features:** each model lists the visual features (clues) it says it used. `src/clues.ts` sorts them into types with keyword rules, and the site reports which types each model cites and how often they go with a correct answer.
 
 Full details: `site/method.html`, or the Methodology page on the site. Planned work is in `ROADMAP.md`.
@@ -43,6 +69,11 @@ npm run rescore                     # re-score saved answers with the judge (reu
 npm test                            # unit tests, no API calls
 npm run judge:live                  # live check of the judge on known cases (a few cents)
 npm run validate-judge              # compare the judge with the old alias-list scorer's verdicts
+npm run import-twohop -- data/twohop-questions.csv   # two-hop questions → data/twohop.json
+npm run twohop -- --model anthropic/claude-opus-5.5 --dry-run --limit 3   # free check
+npm run twohop -- --model anthropic/claude-opus-5.5   # run the two-hop track
+npm run twohop-report               # two-hop totals, 2x2, by type; private review file
+npm run judge-twohop:live           # live check of the two-hop judge (costs a little)
 npm run site                        # writes site/data.json (totals only)
 npm run dev                         # preview the site locally
 ```
@@ -66,7 +97,12 @@ src/import.ts     adds a batch of photos to the private test set in data/
 src/run.ts        runs models, scores answers, writes results/ (gitignored)
 src/models.ts     prompt + model calls via the AI Gateway
 src/score.ts      three-level scoring
-src/judge.ts      LLM judge for place names + the saved-verdict store
+src/judge.ts      LLM judge for place names
+src/judge-core.ts shared judge machinery: saved-verdict store, majority vote, retries
+src/import-twohop.ts  two-hop questions CSV → data/twohop.json
+src/twohop.ts     two-hop runner, scoring and the 2x2 with the Urban track
+src/judge-twohop.ts   two-hop judge (listed / another real answer / wrong)
+src/twohop-report.ts  two-hop report + private review file
 src/normalize.ts  name normalization for exact matches
 src/clues.ts      clue categories
 scripts/build-site.mjs   results/ → site/data.json (totals only)
@@ -75,8 +111,8 @@ site/             the static website Vercel serves
 
 ## What's private
 
-`data/` (photos, answer key), `results/` (per-photo guesses and clue text) and
-`verdicts/` (judge verdicts on those guesses) are gitignored. Only `site/data.json`, which holds totals, is committed and published.
+`data/` (photos, answer key, two-hop questions), `results/` (per-photo guesses, clue text and
+two-hop answers) and `verdicts/` (judge verdicts on those) are gitignored. Only `site/data.json`, which holds totals, is committed and published.
 
 ## Licence
 

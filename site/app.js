@@ -147,6 +147,77 @@ function renderRegions(data) {
       })))))));
 }
 
+/* ---------- Two-hop ---------- */
+
+const HOP = [
+  { key: "listed", label: "On our accepted list", color: "var(--o-city)" },
+  { key: "valid_unlisted", label: "Another real answer", color: "var(--o-state)" },
+  { key: "wrong", label: "Wrong or no answer", color: "var(--o-wrong)" },
+];
+const hopCount = (m, key) => (m.verdicts[key] ?? 0) + (key === "wrong" ? m.refused ?? 0 : 0);
+
+function hopStrip(m) {
+  const cells = [];
+  for (const o of HOP) for (let i = 0; i < hopCount(m, o.key); i++) cells.push(el("i", { style: `background:${o.color}` }));
+  const text = HOP.map((o) => `${hopCount(m, o.key)} ${o.label.toLowerCase()}`).join(", ");
+  return el("div", { class: "strip", role: "img", "aria-label": `${m.n} questions: ${text}`, title: text }, cells);
+}
+
+function renderTwohop(data) {
+  const t = data.twohop;
+  $("#twohop-legend")?.replaceChildren(el("ul", { class: "legend", "aria-label": "Answer types" },
+    HOP.map((o) => el("li", {}, el("span", { class: "sw", style: `background:${o.color}` }), o.label))));
+
+  const head = el("tr", {}, ["#", "Model", "Score", "Every question, by kind of answer"].map((h, i) =>
+    el("th", { scope: "col", class: i === 2 ? null : "l" }, h)));
+  const body = t.models.map((m, i) => el("tr", {},
+    el("td", { class: "rank l" }, i + 1),
+    el("td", { class: "l" }, el("span", { class: "model-name" }, m.name),
+      el("span", { class: "model-sub" }, `${m.provider}, run ${fmtDate(m.evaluated_at)}`),
+      !m.complete ? el("span", { class: "model-sub" }, "partial run (preview only)") : null),
+    el("td", { class: "score" }, el("b", {}, pct(m.score, 1)), el("small", {}, `${pct(m.ci95[0])}–${pct(m.ci95[1])}`)),
+    el("td", { class: "l strip-cell" }, hopStrip(m))));
+  $("#twohop-board").replaceChildren(...scroller(el("table", { class: "board" }, el("thead", {}, head), el("tbody", {}, body))));
+
+  const cols = [
+    ["cityRight_hopRight", "Right city, answered"],
+    ["cityRight_hopWrong", "Right city, missed"],
+    ["cityWrong_hopRight", "Wrong city, still answered"],
+    ["cityWrong_hopWrong", "Wrong city, missed"],
+  ];
+  $("#twohop-2x2").replaceChildren(el("div", { class: "table-scroll" }, el("table", { class: "heat" },
+    el("thead", {}, el("tr", {}, el("th", { class: "l", scope: "col" }, "Model"), cols.map(([, l]) => el("th", { scope: "col" }, l)))),
+    el("tbody", {}, t.models.map((m) => el("tr", {},
+      el("td", { class: "l" }, m.name),
+      cols.map(([k]) => el("td", { class: "v" }, m.twoByTwo[k], el("small", {}, pct(m.twoByTwo[k] / m.twoByTwo.n))))))))));
+
+  $("#twohop-types").replaceChildren(el("div", { class: "table-scroll" }, el("table", { class: "heat" },
+    el("thead", {}, el("tr", {}, el("th", { class: "l", scope: "col" }, "Question type"), t.models.map((m) => el("th", { scope: "col" }, m.name)))),
+    el("tbody", {}, t.types.map((ty) => el("tr", {},
+      el("td", { class: "l" }, ty.label, el("small", { style: "display:block;color:var(--ink-2)" }, `${ty.n} questions`)),
+      t.models.map((m) => {
+        const v = m.byType[ty.key] ?? 0;
+        return el("td", { class: "v" }, pct(v), el("span", { style: `width:${Math.max(3, v * 80)}px` }));
+      })))))));
+}
+
+// Urban / Two-hop tabs. The two-hop tab only appears when its results are published.
+function setupTabs(data) {
+  const tabs = [...document.querySelectorAll(".tab[data-panel]")];
+  if (!data.twohop) return;
+  $("#tab-twohop").hidden = false;
+  const show = (name) => {
+    for (const b of tabs) {
+      const on = b.dataset.panel === name;
+      b.setAttribute("aria-selected", on ? "true" : "false");
+      $(`#panel-${b.dataset.panel}`).hidden = !on;
+    }
+    for (const s of document.querySelectorAll("[data-track]")) s.hidden = s.dataset.track !== name;
+  };
+  for (const b of tabs) b.addEventListener("click", () => { show(b.dataset.panel); history.replaceState(null, "", b.dataset.panel === "twohop" ? "#two-hop" : location.pathname); });
+  if (location.hash === "#two-hop") show("twohop");
+}
+
 /* ---------- Clues ---------- */
 
 function renderClues(data) {
@@ -187,6 +258,8 @@ loadData().then((data) => {
   renderStats(data);
   if ($("#leaderboard")) { renderLeaderboard(data); $("#legend")?.replaceChildren(legend()); }
   if ($("#regions")) renderRegions(data);
+  if ($("#twohop-board") && data.twohop) renderTwohop(data);
+  if ($(".tab[data-panel]")) setupTabs(data);
   if ($("#clue-share")) renderClues(data);
 }).catch((err) => {
   $("main")?.prepend(el("div", { class: "empty", style: "margin:32px 0" },

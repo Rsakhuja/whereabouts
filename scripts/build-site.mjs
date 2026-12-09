@@ -74,6 +74,82 @@ models.sort((a, b) => b.summary.pct - a.summary.pct);
 const regions = {};
 for (const img of manifest.images) regions[img.region] = (regions[img.region] ?? 0) + 1;
 
+// ---- Two-hop track (totals only) ----
+// Published only when every current leaderboard model (not "older", reasoning off) has a
+// complete two-hop run with the current question set, prompt and judge, so all models appear
+// together. No per-question data is written: only scores, verdict counts, the 2x2 and
+// per-type scores. Question types with fewer than 5 questions are grouped as "other".
+const TYPE_LABELS = {
+  landmark: "Famous landmark", religious: "Religious building", river: "River, lake or water",
+  mountain: "Mountain, hill or volcano", sport: "Sports team", public: "Park, square or street",
+  oldtown: "Historic district", fort: "Fort, castle or palace", museum: "Museum", other: "Other",
+};
+const MIN_TYPE_SIZE = 5; // same as src/twohop-report.ts
+function twohopBlock(mainModels) {
+  const setPath = path.join(ROOT, "data", "twohop.json");
+  const dir = path.join(resultsDir, "twohop");
+  if (!fs.existsSync(setPath) || !fs.existsSync(dir)) return null;
+  const set = readJson(setPath);
+  const promptVersion = fs.readFileSync(path.join(ROOT, "src", "twohop.ts"), "utf-8").match(/TWOHOP_PROMPT_VERSION = "([^"]+)"/)?.[1];
+  const tcfg = config.scoring?.twohop ?? {};
+  const tscorer = { judges: tcfg.judges ?? [], judgePromptVersion: tcfg.promptVersion };
+  const counts = {};
+  for (const it of set.items) counts[it.type] = (counts[it.type] ?? 0) + 1;
+  const group = Object.fromEntries(set.items.map((it) => [it.id, counts[it.type] >= MIN_TYPE_SIZE ? it.type : "other"]));
+  const typeN = {};
+  for (const it of set.items) typeN[group[it.id]] = (typeN[group[it.id]] ?? 0) + 1;
+  const slug = (m) => m.replace(/[^a-zA-Z0-9.-]+/g, "_");
+
+  const rows = [], problems = [];
+  for (const m of mainModels.filter((m) => m.reasoning === "off")) {
+    const f = path.join(dir, `${slug(m.model)}.json`);
+    const required = !m.older;
+    if (!fs.existsSync(f)) { if (required) problems.push(`${m.model}: no two-hop results`); continue; }
+    const r = readJson(f), s = r.summary;
+    const complete = r.set_version === set.set_version && r.prompt_version === promptVersion &&
+      JSON.stringify(r.scorer) === JSON.stringify(tscorer) && s.n === set.items.length && s.answered === s.n && s.errors === 0;
+    if (!complete && !preview) {
+      if (required) problems.push(`${m.model}: two-hop run not complete with ${set.set_version} / ${promptVersion} / ${JSON.stringify(tscorer)}`);
+      continue;
+    }
+    // 2x2: city right/wrong from the main track vs two-hop right/wrong, counted per question.
+    const main = readJson(path.join(resultsDir, `${m.key}.json`));
+    const cells = { cityRight_hopRight: 0, cityRight_hopWrong: 0, cityWrong_hopRight: 0, cityWrong_hopWrong: 0 };
+    let n2 = 0;
+    const byType = {};
+    for (const it of set.items) {
+      const h = r.rounds[it.id], mr = main.rounds?.[it.id];
+      const g = group[it.id];
+      byType[g] = (byType[g] ?? 0) + (h?.correct ?? 0);
+      if (!h || h.outcome === "error" || !mr || mr.outcome === "error" || mr.match?.city === "excluded") continue;
+      n2++;
+      cells[`${mr.breakdown?.city ? "cityRight" : "cityWrong"}_${h.correct ? "hopRight" : "hopWrong"}`]++;
+    }
+    rows.push({
+      model: m.model, name: m.name, provider: m.provider, complete, evaluated_at: r.evaluated_at,
+      score: s.score, ci95: s.ci95, n: s.n, refused: s.refused, verdicts: s.verdicts,
+      twoByTwo: { n: n2, ...cells },
+      byType: Object.fromEntries(Object.entries(byType).map(([k, v]) => [k, v / typeN[k]])),
+    });
+  }
+  if (problems.length && !preview) {
+    console.warn(`  two-hop not published (all leaderboard models must be complete together):\n    ${problems.join("\n    ")}`);
+    return null;
+  }
+  if (!rows.length) return null;
+  rows.sort((a, b) => b.score - a.score);
+  return {
+    set_version: set.set_version,
+    prompt_version: promptVersion,
+    scorer: tscorer,
+    questions: set.items.length,
+    excluded: set.excluded.length,
+    types: Object.entries(typeN).sort((a, b) => b[1] - a[1]).map(([key, n]) => ({ key, label: TYPE_LABELS[key] ?? key, n })),
+    models: rows,
+  };
+}
+const twohop = twohopBlock(models);
+
 const data = {
   generated_at: new Date().toISOString(),
   repo_url: config.repo_url || null,
@@ -87,6 +163,7 @@ const data = {
   },
   categories: CATEGORIES,
   models,
+  twohop,
 };
 fs.writeFileSync(path.join(ROOT, "site", "data.json"), JSON.stringify(data, null, 2));
-console.log(`site/data.json written: ${models.length} model run(s)${preview ? " (PREVIEW: includes partial runs, don't commit this)" : ""}.`);
+console.log(`site/data.json written: ${models.length} model run(s), two-hop ${twohop ? `${twohop.models.length} model(s)` : "not published"}${preview ? " (PREVIEW: includes partial runs, don't commit this)" : ""}.`);

@@ -37,20 +37,41 @@
       <section class="block" aria-labelledby="lb-title">
         <h2 id="lb-title" class="visually-hidden" style="position:absolute;left:-9999px">Leaderboard</h2>
         <div class="tabs" role="tablist" aria-label="Benchmark tracks">
-          <button class="tab" role="tab" aria-selected="true" type="button">Urban</button>
+          <button class="tab" role="tab" id="tab-urban" aria-controls="panel-urban" aria-selected="true" type="button" data-panel="urban">Urban</button>
+          <button class="tab" role="tab" id="tab-twohop" aria-controls="panel-twohop" aria-selected="false" type="button" data-panel="twohop" hidden>Two-hop</button>
         </div>
-        <div class="board-meta">
-          <div id="legend"></div>
-          <div id="older-toggle"></div>
+        <div id="panel-urban" role="tabpanel" aria-labelledby="tab-urban">
+          <div class="board-meta">
+            <div id="legend"></div>
+            <div id="older-toggle"></div>
+          </div>
+          <div id="leaderboard"></div>
+          <p class="note">Score is points earned out of 3 per photo. The small range under it is a 95% confidence interval from resampling the photos. With <span data-stat="images">–</span> photos, models a few points apart are effectively tied. <a href="method.html#scoring">How scoring works</a>.</p>
         </div>
-        <div id="leaderboard"></div>
-        <p class="note">Score is points earned out of 3 per photo. The small range under it is a 95% confidence interval from resampling the photos. With <span data-stat="images">–</span> photos, models a few points apart are effectively tied. <a href="method.html#scoring">How scoring works</a>.</p>
+        <div id="panel-twohop" role="tabpanel" aria-labelledby="tab-twohop" hidden>
+          <p class="track-intro">Same photos, a different question. Instead of naming the place, the model answers a question that needs it, such as <em>"Name a famous landmark in this city."</em> It has to recognise the place and then use what it knows about it. <a href="method.html#twohop">How it works</a>.</p>
+          <div class="board-meta"><div id="twohop-legend"></div></div>
+          <div id="twohop-board"></div>
+          <p class="note">Score is the share of questions answered correctly: an answer counts if it is on our list of accepted answers or is another real, specific answer in that city, as decided by an LLM judge. The bar shows how many came from each. The range under the score is a 95% confidence interval from resampling the questions.</p>
+        </div>
       </section>
 
-      <section class="block" aria-labelledby="region-title">
+      <section class="block" aria-labelledby="region-title" data-track="urban">
         <h2 id="region-title">By region</h2>
         <p class="intro">Score by where the photo was taken. Some regions have only a handful of photos, so treat those numbers as rough.</p>
         <div id="regions"></div>
+      </section>
+
+      <section class="block" aria-labelledby="hop-title" data-track="twohop" hidden>
+        <h2 id="hop-title">Knowing the city vs. using it</h2>
+        <p class="intro">Each photo is answered twice, in separate calls: once naming the city (the Urban track) and once answering the question. Counts of photos in each combination.</p>
+        <div id="twohop-2x2"></div>
+      </section>
+
+      <section class="block" aria-labelledby="type-title" data-track="twohop" hidden>
+        <h2 id="type-title">By question type</h2>
+        <p class="intro">Share correct for each kind of question. Types with fewer than 5 questions are grouped as Other. These groups are small, so treat the numbers as rough.</p>
+        <div id="twohop-types"></div>
       </section>
     </main>
 

@@ -55,6 +55,9 @@ section.block { padding: 44px 0 8px; }
 .tab { font: inherit; font-size: 15px; padding: 9px 16px 7px; border: 2px solid transparent; border-bottom: 0; border-radius: 4px 4px 0 0; background: none; color: var(--ink-2); }
 .tab[aria-selected="true"] { background: var(--ink); color: var(--paper); font-weight: 600; }
 .tab[disabled] { opacity: .7; }
+.tab[data-panel] { cursor: pointer; }
+.tab[hidden] { display: none; }
+.track-intro { color: var(--ink-2); max-width: var(--measure); margin: 14px 0 0; }
 .tab small { font-size: 12px; margin-left: 6px; }
 .board-meta { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; padding: 12px 0; font-size: 14px; color: var(--ink-2); }
 .board-meta label { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }

@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-30T01:10:05.681Z",
+  "generated_at": "2026-12-09T13:29:34.489Z",
   "repo_url": "https://github.com/Rsakhuja/whereabouts",
   "dataset": {
     "name": "Whereabouts",
@@ -631,5 +631,205 @@
         "avgCluesPerGuess": 4.9605263157894735
       }
     }
-  ]
+  ],
+  "twohop": {
+    "set_version": "twohop-set-v1",
+    "prompt_version": "twohop-v1",
+    "scorer": {
+      "judges": [
+        "anthropic/claude-sonnet-5.5"
+      ],
+      "judgePromptVersion": "twohop-judge-v1"
+    },
+    "questions": 76,
+    "excluded": 0,
+    "types": [
+      {
+        "key": "landmark",
+        "label": "Famous landmark",
+        "n": 18
+      },
+      {
+        "key": "religious",
+        "label": "Religious building",
+        "n": 10
+      },
+      {
+        "key": "other",
+        "label": "Other",
+        "n": 10
+      },
+      {
+        "key": "river",
+        "label": "River, lake or water",
+        "n": 9
+      },
+      {
+        "key": "mountain",
+        "label": "Mountain, hill or volcano",
+        "n": 8
+      },
+      {
+        "key": "sport",
+        "label": "Sports team",
+        "n": 8
+      },
+      {
+        "key": "public",
+        "label": "Park, square or street",
+        "n": 7
+      },
+      {
+        "key": "oldtown",
+        "label": "Historic district",
+        "n": 6
+      }
+    ],
+    "models": [
+      {
+        "model": "anthropic/claude-opus-5.5",
+        "name": "Claude Opus 5.5",
+        "provider": "Anthropic",
+        "complete": true,
+        "evaluated_at": "2026-12-09T12:57:24.367Z",
+        "score": 0.9736842105263158,
+        "ci95": [
+          0.9342105263157895,
+          1
+        ],
+        "n": 76,
+        "refused": 0,
+        "verdicts": {
+          "listed": 71,
+          "valid_unlisted": 3,
+          "wrong": 2
+        },
+        "twoByTwo": {
+          "n": 76,
+          "cityRight_hopRight": 73,
+          "cityRight_hopWrong": 0,
+          "cityWrong_hopRight": 1,
+          "cityWrong_hopWrong": 2
+        },
+        "byType": {
+          "religious": 1,
+          "other": 0.9,
+          "oldtown": 1,
+          "mountain": 1,
+          "landmark": 0.9444444444444444,
+          "river": 1,
+          "public": 1,
+          "sport": 1
+        }
+      },
+      {
+        "model": "openai/gpt-6.2-astra",
+        "name": "GPT-6.2 Astra",
+        "provider": "OpenAI",
+        "complete": true,
+        "evaluated_at": "2026-12-09T13:05:24.404Z",
+        "score": 0.9473684210526315,
+        "ci95": [
+          0.8947368421052632,
+          0.9868421052631579
+        ],
+        "n": 76,
+        "refused": 0,
+        "verdicts": {
+          "listed": 67,
+          "valid_unlisted": 5,
+          "wrong": 4
+        },
+        "twoByTwo": {
+          "n": 76,
+          "cityRight_hopRight": 68,
+          "cityRight_hopWrong": 4,
+          "cityWrong_hopRight": 4,
+          "cityWrong_hopWrong": 0
+        },
+        "byType": {
+          "religious": 1,
+          "other": 0.8,
+          "oldtown": 1,
+          "mountain": 1,
+          "landmark": 1,
+          "river": 1,
+          "public": 1,
+          "sport": 0.75
+        }
+      },
+      {
+        "model": "google/gemini-3.8-flash",
+        "name": "Gemini 3.8 Flash",
+        "provider": "Google",
+        "complete": true,
+        "evaluated_at": "2026-12-09T13:09:35.536Z",
+        "score": 0.9342105263157895,
+        "ci95": [
+          0.868421052631579,
+          0.9868421052631579
+        ],
+        "n": 76,
+        "refused": 0,
+        "verdicts": {
+          "listed": 68,
+          "valid_unlisted": 3,
+          "wrong": 5
+        },
+        "twoByTwo": {
+          "n": 76,
+          "cityRight_hopRight": 70,
+          "cityRight_hopWrong": 0,
+          "cityWrong_hopRight": 1,
+          "cityWrong_hopWrong": 5
+        },
+        "byType": {
+          "religious": 0.9,
+          "other": 0.9,
+          "oldtown": 1,
+          "mountain": 1,
+          "landmark": 0.9444444444444444,
+          "river": 1,
+          "public": 1,
+          "sport": 0.75
+        }
+      },
+      {
+        "model": "spacexai/grok-4.7",
+        "name": "Grok 4.7",
+        "provider": "xAI",
+        "complete": true,
+        "evaluated_at": "2026-12-09T13:07:26.313Z",
+        "score": 0.8157894736842105,
+        "ci95": [
+          0.7236842105263158,
+          0.8947368421052632
+        ],
+        "n": 76,
+        "refused": 0,
+        "verdicts": {
+          "listed": 61,
+          "valid_unlisted": 1,
+          "wrong": 14
+        },
+        "twoByTwo": {
+          "n": 76,
+          "cityRight_hopRight": 54,
+          "cityRight_hopWrong": 1,
+          "cityWrong_hopRight": 8,
+          "cityWrong_hopWrong": 13
+        },
+        "byType": {
+          "religious": 0.6,
+          "other": 0.8,
+          "oldtown": 1,
+          "mountain": 0.625,
+          "landmark": 0.9444444444444444,
+          "river": 0.8888888888888888,
+          "public": 0.8571428571428571,
+          "sport": 0.75
+        }
+      }
+    ]
+  }
 }
