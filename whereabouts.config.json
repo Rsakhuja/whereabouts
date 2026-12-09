@@ -30,6 +30,12 @@
     "judges": [
       "anthropic/claude-haiku-5.5"
     ],
-    "promptVersion": "judge-v4"
+    "promptVersion": "judge-v4",
+    "twohop": {
+      "judges": [
+        "anthropic/claude-sonnet-5.5"
+      ],
+      "promptVersion": "twohop-judge-v1"
+    }
   }
 }
